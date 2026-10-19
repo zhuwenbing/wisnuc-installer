@@ -141,7 +141,7 @@ ws215i-debian13-build-${时间戳}-debug.img
 
 `assets` 目录下包含：
 
-1. ws215i 的定制内核包（debian 格式），内核版本为 5.10.1
+1. ws215i 的定制内核包（debian 格式），内核版本为 4.3.3
 2. 用于烧录的 `imageburn.sh`（把 emmc rootfs 烧录到板载 emmc）
 3. apt 的 `debian.sources` 文件（Debian 13 trixie，DEB822 格式，使用国内镜像源）
 

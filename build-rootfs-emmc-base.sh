@@ -30,7 +30,7 @@ mkdir -p ${TARGET}
 #     apt update / apt install 走 HTTPS 时不会因为 chroot 缺 CA 而握手失败。
 debootstrap --variant=minbase --arch=amd64 --include=ca-certificates \
   trixie ${TARGET} https://mirrors.tuna.tsinghua.edu.cn/debian/
-cp assets/linux-image-5.10.1.001+_5.10.1.001+-3_amd64.deb ${TARGET}
+cp assets/linux-image-4.3.3.001+_001_amd64.deb ${TARGET}
 
 # debootstrap 会按命令行 URL 写一份 legacy /etc/apt/sources.list（只有 main 组件），
 # 我们用 DEB822 格式的完整源（含 updates / security / non-free 等）覆盖它，
@@ -137,11 +137,11 @@ chroot ${TARGET} /bin/bash -c "useradd wisnuc -b /home -m -s /bin/bash"
 chroot ${TARGET} /bin/bash -c "echo wisnuc:wisnuc | chpasswd"
 chroot ${TARGET} /bin/bash -c "adduser wisnuc sudo"
 
-# 安装 ws215i 定制内核（5.10.1）并 hold，避免被后续 apt 升级/替换掉。
+# 安装 ws215i 定制内核（4.3.3）并 hold，避免被后续 apt 升级/替换掉。
 # Debian 13 没有 Ubuntu 的 linux-image-generic/linux-headers-generic meta 包
 # （debootstrap minbase 也不安装 meta 内核），因此直接 hold 定制内核包本身。
-chroot ${TARGET} /bin/bash -c "dpkg -i linux-image-5.10.1.001+_5.10.1.001+-3_amd64.deb"
-chroot ${TARGET} /bin/bash -c "apt-mark hold linux-image-5.10.1.001+"
+chroot ${TARGET} /bin/bash -c "dpkg -i linux-image-4.3.3.001+_001_amd64.deb"
+chroot ${TARGET} /bin/bash -c "apt-mark hold linux-image-4.3.3.001+"
 
 # This does not work in chroot-ed environment.
 # chroot ${TARGET} /bin/bash -c "timedatectl timedatectl set-timezone Asia/Shanghai"
@@ -154,8 +154,8 @@ chroot ${TARGET} /bin/bash -c "systemctl enable systemd-resolved"
 chroot ${TARGET} /bin/bash -c "systemctl enable wisnuc-firstboot"
 # samba/minidlna 不再安装，故无需（也无法）禁用其服务
 
-ln -s vmlinuz-5.10.1.001+ ${TARGET}/boot/bzImage
-ln -s initrd.img-5.10.1.001+ ${TARGET}/boot/ramdisk
+ln -s vmlinuz-4.3.3.001+ ${TARGET}/boot/bzImage
+ln -s initrd.img-4.3.3.001+ ${TARGET}/boot/ramdisk
 echo "console=tty0 console=ttyS0,115200 root=/dev/mmcblk0p1 rootwait" > ${TARGET}/boot/cmdline
 echo "/dev/mmcblk0p1 / ext4 errors=remount-ro 0 1" > ${TARGET}/etc/fstab
 
@@ -166,7 +166,7 @@ umount ${TARGET}/proc
 umount ${TARGET}/dev/pts
 umount ${TARGET}/dev
 
-rm -rf ${TARGET}/linux-image-5.10.1.001+_5.10.1.001+-3_amd64.deb
+rm -rf ${TARGET}/linux-image-4.3.3.001+_001_amd64.deb
 # 移除 chroot 期间用的 policy-rc.d，避免最终镜像里带着它导致首次启动时服务无法被 init 脚本拉起
 rm -f ${TARGET}/usr/sbin/policy-rc.d
 

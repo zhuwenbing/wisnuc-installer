@@ -33,7 +33,7 @@ mkdir -p ${TARGET}/wisnuc
 debootstrap --variant=minbase --arch=amd64 --include=ca-certificates \
   trixie ${TARGET} https://mirrors.tuna.tsinghua.edu.cn/debian/
 
-cp assets/linux-image-5.10.1.001+_5.10.1.001+-3_amd64.deb ${TARGET}
+cp assets/linux-image-4.3.3.001+_001_amd64.deb ${TARGET}
 
 cp assets/imageburn.sh ${TARGET}/wisnuc
 
@@ -117,7 +117,7 @@ chmod +x ${TARGET}/usr/sbin/policy-rc.d
 
 chroot ${TARGET} /bin/bash -c "apt update"
 chroot ${TARGET} /bin/bash -c "apt -y install initramfs-tools parted"
-chroot ${TARGET} /bin/bash -c "dpkg -i linux-image-5.10.1.001+_5.10.1.001+-3_amd64.deb"
+chroot ${TARGET} /bin/bash -c "dpkg -i linux-image-4.3.3.001+_001_amd64.deb"
 
 # this is not necessary, install kernel will update initramfs automatically
 # chroot ${TARGET} /bin/bash -c "update-initramfs -u -k all"
@@ -136,8 +136,8 @@ else
   chroot ${TARGET} /bin/bash -c "systemctl enable wisnuc-imageburn"
 fi
 
-ln -s vmlinuz-5.10.1.001+ ${TARGET}/boot/bzImage
-ln -s initrd.img-5.10.1.001+ ${TARGET}/boot/ramdisk
+ln -s vmlinuz-4.3.3.001+ ${TARGET}/boot/bzImage
+ln -s initrd.img-4.3.3.001+ ${TARGET}/boot/ramdisk
 echo "console=tty0 console=ttyS0,115200 root=UUID=${UUID} rootwait" > ${TARGET}/boot/cmdline
 echo "UUID=${UUID} / ext4 errors=remount-ro 0 1" > ${TARGET}/etc/fstab
 
@@ -148,7 +148,7 @@ umount ${TARGET}/proc
 umount ${TARGET}/dev/pts
 umount ${TARGET}/dev
 
-rm ${TARGET}/linux-image-5.10.1.001+_5.10.1.001+-3_amd64.deb
+rm ${TARGET}/linux-image-4.3.3.001+_001_amd64.deb
 # 移除 chroot 期间用的 policy-rc.d，避免最终镜像里带着它导致首次启动时服务无法被 init 脚本拉起
 rm -f ${TARGET}/usr/sbin/policy-rc.d
 
