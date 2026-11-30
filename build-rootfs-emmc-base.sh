@@ -129,7 +129,9 @@ chmod +x ${TARGET}/usr/sbin/policy-rc.d
 chroot ${TARGET} /bin/bash -c "apt update"
 # Debian 13 中 systemd-resolved / systemd-timesyncd 是独立子包，minbase 不默认安装，需显式装上
 # （否则 systemd-resolved.service unit 不存在，enable 会失败；timesyncd 供 firstboot 的 set-ntp 使用）
-chroot ${TARGET} /bin/bash -c "apt -y install sudo initramfs-tools openssh-server parted tzdata net-tools iputils-ping systemd-resolved systemd-timesyncd"
+# systemd-sysv 提供 /sbin/init（-> /lib/systemd/systemd）。Debian 13 的 minbase
+# 不保证安装它，显式安装以免 eMMC rootfs 缺少 init 无法启动。
+chroot ${TARGET} /bin/bash -c "apt -y install sudo initramfs-tools openssh-server parted tzdata net-tools iputils-ping systemd-resolved systemd-timesyncd systemd-sysv"
 chroot ${TARGET} /bin/bash -c "apt -y install avahi-daemon avahi-utils udisks2"
 chroot ${TARGET} /bin/bash -c "apt -y install rsyslog"
 

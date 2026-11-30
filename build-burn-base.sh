@@ -116,7 +116,11 @@ EOF
 chmod +x ${TARGET}/usr/sbin/policy-rc.d
 
 chroot ${TARGET} /bin/bash -c "apt update"
-chroot ${TARGET} /bin/bash -c "apt -y install initramfs-tools parted"
+# systemd-sysv 提供 /sbin/init（-> /lib/systemd/systemd）。Debian 13 的 minbase
+# 只装 systemd 本体、不装 systemd-sysv，缺了它内核会报
+#   run-init: can't execute '/sbin/init': No such file or directory
+# 导致烧录 U 盘根本无法启动。
+chroot ${TARGET} /bin/bash -c "apt -y install initramfs-tools parted systemd-sysv"
 chroot ${TARGET} /bin/bash -c "dpkg -i linux-image-4.3.3.001+_001_amd64.deb"
 
 # this is not necessary, install kernel will update initramfs automatically
