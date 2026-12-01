@@ -16,6 +16,14 @@ led() { echo "PWR_LED $1" > /proc/BOARD_io 2>/dev/null || true; }
 msg() { echo "[$(date '+%F %T')] $*"; echo "$*" > /dev/kmsg 2>/dev/null || true; }
 fail() { msg "BURN FAILED: $*"; led 0; exit 1; }
 
+# 同一张 U 盘刷成功后 tar 会被改名为 .done；再次从这张盘启动时保持常亮并退出，
+# 避免出现“快闪后熄灭”，让人误以为刷机失败。
+if [ -f "$IMGFILE.done" ] && [ ! -f "$IMGFILE" ]; then
+	msg "=== already burned, nothing to do ==="
+	led 1
+	exit 0
+fi
+
 msg "=== burn start ==="
 led 3
 
@@ -48,7 +56,8 @@ msg "eMMC size: $(cat /sys/block/mmcblk0/size 2>/dev/null) sectors"
 MEM=/run/burnimg
 msg "copy image to RAM"
 mkdir -p "$MEM"
-mount -t tmpfs -o size=256M tmpfs "$MEM" || fail "tmpfs mount failed"
+# 256M 对当前 170M 的 rootfs 足够；这里给到 384M，留出后续增大的余量
+mount -t tmpfs -o size=384M tmpfs "$MEM" || fail "tmpfs mount failed"
 timeout 300 cp "$IMGFILE" "$MEM/" || fail "read image from USB failed/timeout (USB stick unstable?)"
 if [ -f /wisnuc/emmc.sha256 ]; then
 	( cd "$MEM" && sha256sum -c /wisnuc/emmc.sha256 ) || fail "image sha256 mismatch (USB read corrupted)"
