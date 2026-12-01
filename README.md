@@ -163,6 +163,11 @@ ws215i-debian13-build-${时间戳}-debug.img
 >
 > 首次启动时 `wisnuc-firstboot` 会按 `eth0` 的 MAC 后 4 位生成唯一主机名（如 `ws215i-a1b2`），
 > 避免多台设备默认都叫 `wisnuc` 造成冲突；之后可手动 `hostnamectl set-hostname` 修改。
+>
+> 刷机成功后 tar 会被改名为 `.done`；同一张 U 盘再次启动时不再刷机，只保持电源灯常亮。
+>
+> eMMC 系统使用 zram 作为 swap（约内存一半，zstd 压缩），不占 eMMC 写入；根分区 `noatime`，
+> journald 持久日志上限 100M。zram 需要内核开启 `CONFIG_ZRAM`，镜像内的 5.15 内核已包含。
 
 ## 内核
 
