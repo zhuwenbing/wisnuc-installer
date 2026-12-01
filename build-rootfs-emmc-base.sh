@@ -94,8 +94,10 @@ cat <<EOF > ${TARGET}/etc/systemd/timesyncd.conf
 # See timesyncd.conf(5) for details.
 
 [Time]
-#NTP=
-FallbackNTP=ntp.debian.org
+# 板子没有 RTC 电池（RTC 停在 2013），开机后靠 NTP 校正时间。
+# 默认的 ntp.debian.org 在部分网络不可达，这里显式配国内源。
+NTP=ntp.aliyun.com ntp1.aliyun.com ntp2.aliyun.com cn.pool.ntp.org
+FallbackNTP=ntp.aliyun.com cn.pool.ntp.org ntp.debian.org
 EOF
 
 # minbase 基础系统不会预建 /etc/systemd/network，需先创建
@@ -155,6 +157,10 @@ chroot ${TARGET} /bin/bash -c "apt update"
 chroot ${TARGET} /bin/bash -c "apt -y install sudo initramfs-tools openssh-server parted tzdata net-tools iputils-ping systemd-resolved systemd-timesyncd systemd-sysv"
 chroot ${TARGET} /bin/bash -c "apt -y install avahi-daemon avahi-utils udisks2"
 chroot ${TARGET} /bin/bash -c "apt -y install rsyslog"
+# fake-hwclock：关机时保存时间、开机时恢复。板子没有 RTC 电池，
+# 否则每次开机时间都回到 2013，NTP 同步前会出现
+#   mount: your fstab has been modified ...
+chroot ${TARGET} /bin/bash -c "apt -y install fake-hwclock"
 
 chroot ${TARGET} /bin/bash -c "useradd wisnuc -b /home -m -s /bin/bash"
 chroot ${TARGET} /bin/bash -c "echo wisnuc:wisnuc | chpasswd"
@@ -174,6 +180,7 @@ chroot ${TARGET} /bin/bash -c "apt-mark hold $KERNEL_PKG"
 
 chroot ${TARGET} /bin/bash -c "systemctl enable systemd-networkd"
 chroot ${TARGET} /bin/bash -c "systemctl enable systemd-resolved"
+chroot ${TARGET} /bin/bash -c "systemctl enable fake-hwclock 2>/dev/null || true"
 chroot ${TARGET} /bin/bash -c "systemctl enable wisnuc-firstboot"
 
 # 风扇/电源灯温控 + 硬件看门狗（PM51）
@@ -197,6 +204,10 @@ cp -f ${TARGET}/boot/initrd.img-$KREL ${TARGET}/boot/ramdisk
 # rw pci=nocrs 必需；8250.nr_uarts=0 防止 8250 占用 0x3e8 与 PM51 vUART 冲突
 echo "console=tty0 console=ttyS0,115200 root=/dev/mmcblk0p1 rootwait rw pci=nocrs panic=10 8250.nr_uarts=0" > ${TARGET}/boot/cmdline
 echo "/dev/mmcblk0p1 / ext4 errors=remount-ro 0 1" > ${TARGET}/etc/fstab
+
+# 首次开机的 fake-hwclock 没有历史时间可恢复，预先写入构建时间，
+# 避免系统时间停在 2013；之后由 timesyncd 校正。
+date '+%Y-%m-%d %H:%M:%S' > ${TARGET}/etc/fake-hwclock.data
 
 chroot ${TARGET} /bin/bash -c "apt clean"
 

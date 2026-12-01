@@ -156,6 +156,10 @@ ws215i-debian13-build-${时间戳}-debug.img
 >
 > 电源灯（`PWR_LED`）：3=快闪（正在刷机）、1=常亮（刷机完成，不自动关机）、0=熄灭（失败）；
 > 普通开机是 2=慢闪，所以只有快闪才能说明 imageburn 真的在跑。日志在 U 盘 `/wisnuc/burn.log`。
+>
+> 板子没有 RTC 电池（RTC 停在 2013）。eMMC rootfs 内置 `fake-hwclock`（首次开机写入构建时间，
+> 之后关机保存/开机恢复），`systemd-timesyncd` 配置了国内 NTP（ntp.aliyun.com / cn.pool.ntp.org），
+> 避免时间回到 2013 导致 `mount: your fstab has been modified ...` 这类提示。
 
 ## 内核
 
