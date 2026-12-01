@@ -62,6 +62,26 @@ EOF
 
 touch ${TARGET}/etc/firstboot
 
+# 镜像默认主机名都是 wisnuc，多台设备在同一网络会重名。
+# 首次启动按第一块有线网卡 MAC 后 4 位生成唯一主机名，如 ws215i-a1b2。
+mkdir -p ${TARGET}/usr/local/sbin
+cat <<'EOF' > ${TARGET}/usr/local/sbin/wisnuc-set-hostname.sh
+#!/bin/bash
+IFACE=eth0
+[ -e /sys/class/net/$IFACE ] || IFACE=$(ls /sys/class/net | grep -E '^(eth|enp|eno)' | head -n1)
+[ -z "$IFACE" ] && exit 0
+SUFFIX=$(tr -d ':' < /sys/class/net/$IFACE/address | tail -c 5)
+[ -z "$SUFFIX" ] && exit 0
+NEW="ws215i-$SUFFIX"
+hostnamectl set-hostname "$NEW"
+if grep -q '^127.0.1.1' /etc/hosts; then
+  sed -i "s/^127\.0\.1\.1.*/127.0.1.1 $NEW/" /etc/hosts
+else
+  echo "127.0.1.1 $NEW" >> /etc/hosts
+fi
+EOF
+chmod 755 ${TARGET}/usr/local/sbin/wisnuc-set-hostname.sh
+
 cat <<EOF > ${TARGET}/lib/systemd/system/wisnuc-firstboot.service
 [Unit]
 Description=Wisnuc First Boot
@@ -70,6 +90,8 @@ ConditionPathExists=/etc/firstboot
 
 [Service]
 Type=oneshot
+# 首次启动生成唯一主机名（ws215i-<MAC 后 4 位>）
+ExecStartPre=/usr/local/sbin/wisnuc-set-hostname.sh
 # localectl does not work even in login shell
 ExecStartPre=/usr/bin/timedatectl set-timezone "Asia/Shanghai"
 ExecStart=/usr/bin/timedatectl set-ntp true

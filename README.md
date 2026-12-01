@@ -160,6 +160,9 @@ ws215i-debian13-build-${时间戳}-debug.img
 > 板子没有 RTC 电池（RTC 停在 2013）。eMMC rootfs 内置 `fake-hwclock`（首次开机写入构建时间，
 > 之后关机保存/开机恢复），`systemd-timesyncd` 配置了国内 NTP（ntp.aliyun.com / cn.pool.ntp.org），
 > 避免时间回到 2013 导致 `mount: your fstab has been modified ...` 这类提示。
+>
+> 首次启动时 `wisnuc-firstboot` 会按 `eth0` 的 MAC 后 4 位生成唯一主机名（如 `ws215i-a1b2`），
+> 避免多台设备默认都叫 `wisnuc` 造成冲突；之后可手动 `hostnamectl set-hostname` 修改。
 
 ## 内核
 
