@@ -178,6 +178,11 @@ chroot ${TARGET} /bin/bash -c "apt update"
 # 不保证安装它，显式安装以免 eMMC rootfs 缺少 init 无法启动。
 chroot ${TARGET} /bin/bash -c "apt -y install sudo initramfs-tools openssh-server parted tzdata net-tools iputils-ping systemd-resolved systemd-timesyncd systemd-sysv"
 chroot ${TARGET} /bin/bash -c "apt -y install avahi-daemon avahi-utils udisks2"
+# dialog / libterm-readline-perl-perl：提供 debconf 的 Dialog 和 Readline 前端。
+# 精简系统缺它们时，每次 apt 升级都会打印
+#   debconf: unable to initialize frontend: Dialog/Readline ...
+# 虽然不是错误，但容易被误认为失败。
+chroot ${TARGET} /bin/bash -c "apt -y install dialog libterm-readline-perl-perl"
 chroot ${TARGET} /bin/bash -c "apt -y install rsyslog"
 # fake-hwclock：关机时保存时间、开机时恢复。板子没有 RTC 电池，
 # 否则每次开机时间都回到 2013，NTP 同步前会出现
