@@ -183,6 +183,23 @@ chroot ${TARGET} /bin/bash -c "apt -y install avahi-daemon avahi-utils udisks2"
 #   debconf: unable to initialize frontend: Dialog/Readline ...
 # 虽然不是错误，但容易被误认为失败。
 chroot ${TARGET} /bin/bash -c "apt -y install dialog libterm-readline-perl-perl"
+# zram：用压缩内存做 swap，避免 eMMC 承受 swap 的 4K 随机写。
+# 注意需要内核开启 CONFIG_ZRAM/CONFIG_ZSMALLOC（当前 5.15 内核尚未开启）。
+chroot ${TARGET} /bin/bash -c "apt -y install systemd-zram-generator"
+cat > ${TARGET}/etc/systemd/zram-generator.conf <<'EOF'
+[zram0]
+zram-size = min(ram / 2, 1024)
+compression-algorithm = zstd
+EOF
+cat > ${TARGET}/etc/sysctl.d/99-zram.conf <<'EOF'
+# zram 场景用高 swappiness，优先压缩内存而不是丢弃页缓存
+vm.swappiness = 100
+EOF
+# 限制持久化日志体积，减少 eMMC 写入
+cat > ${TARGET}/etc/systemd/journald.conf <<'EOF'
+[Journal]
+SystemMaxUse=100M
+EOF
 chroot ${TARGET} /bin/bash -c "apt -y install rsyslog"
 # fake-hwclock：关机时保存时间、开机时恢复。板子没有 RTC 电池，
 # 否则每次开机时间都回到 2013，NTP 同步前会出现
@@ -230,7 +247,7 @@ cp -f ${TARGET}/boot/vmlinuz-$KREL ${TARGET}/boot/bzImage
 cp -f ${TARGET}/boot/initrd.img-$KREL ${TARGET}/boot/ramdisk
 # rw pci=nocrs 必需；8250.nr_uarts=0 防止 8250 占用 0x3e8 与 PM51 vUART 冲突
 echo "console=tty0 console=ttyS0,115200 root=/dev/mmcblk0p1 rootwait rw pci=nocrs panic=10 8250.nr_uarts=0" > ${TARGET}/boot/cmdline
-echo "/dev/mmcblk0p1 / ext4 errors=remount-ro 0 1" > ${TARGET}/etc/fstab
+echo "/dev/mmcblk0p1 / ext4 noatime,errors=remount-ro 0 1" > ${TARGET}/etc/fstab
 
 # 首次开机的 fake-hwclock 没有历史时间可恢复，预先写入构建时间，
 # 避免系统时间停在 2013；之后由 timesyncd 校正。
