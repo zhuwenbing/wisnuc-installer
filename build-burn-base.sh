@@ -142,7 +142,9 @@ chroot ${TARGET} /bin/bash -c "apt update"
 # 导致烧录 U 盘根本无法启动。
 # 烧录环境需要 fdisk / mkfs.ext4：Debian 13 minbase 不再包含它们，
 # 缺了会导致 imageburn.sh 一执行就失败（旧版镜像刷机失败的原因之一）。
-chroot ${TARGET} /bin/bash -c "apt -y install fdisk e2fsprogs parted systemd-sysv"
+# udev 提供 udevadm，partprobe 通知内核重读分区表时要用到（缺失只是告警，
+# 脚本会自己等待分区节点，但装上更干净）。
+chroot ${TARGET} /bin/bash -c "apt -y install fdisk e2fsprogs parted systemd-sysv udev"
 chroot ${TARGET} /bin/bash -c "dpkg -i $KDEB"
 chroot ${TARGET} /bin/bash -c "apt-mark hold $KERNEL_PKG"
 

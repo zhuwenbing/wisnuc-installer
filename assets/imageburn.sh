@@ -91,7 +91,9 @@ msg "image loaded to RAM ok"
 	mount /dev/mmcblk0p1 "$MNT"
 
 	msg "untar rootfs onto eMMC"
-	tar xzf "$TAR" -C "$MNT"
+	# 板子没有 RTC 电池，刷机系统时间可能早于 rootfs 文件的 mtime，
+	# tar 会为每个文件打印 "time stamp ... is ... s in the future"，静音即可。
+	tar xzf "$TAR" -C "$MNT" --warning=no-timestamp
 
 	# 校验关键文件，避免解包不完整却当成成功
 	[ -x "$MNT/sbin/init" ] || { msg "rootfs incomplete: no /sbin/init"; exit 1; }
