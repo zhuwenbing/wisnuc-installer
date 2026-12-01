@@ -13,6 +13,17 @@ UUID=7dec5069-3524-4a8f-b838-ee00613cd30b
 
 TARGET=target/burn
 OUTPUT=output
+mkdir -p ${OUTPUT}
+
+# 烧录 U 盘也使用 5.15 内核：USB/SCSI/SD/MMC/ext4 全部内置，
+# 不依赖 initrd 里的模块，也不需要识别厂商 4.3.3 的 UUID 逻辑。
+KERNEL_DEB=${KERNEL_DEB:-assets/linux-image-5.15.226-ws215i_5.15.226-ws215i-16_amd64.deb}
+KERNEL_PKG=${KERNEL_PKG:-linux-image-5.15.226-ws215i}
+KREL=${KREL:-5.15.226-ws215i}
+INITRAMFS=${INITRAMFS:-assets/initramfs-empty.gz}
+[ -f "$KERNEL_DEB" ] || { echo "缺少内核包 $KERNEL_DEB"; exit 1; }
+[ -f "$INITRAMFS" ] || { echo "缺少 initramfs $INITRAMFS"; exit 1; }
+KDEB=$(basename "$KERNEL_DEB")
 
 
 # 上次运行若在卸载前失败，会残留挂载的 /dev /proc /sys；
@@ -33,7 +44,8 @@ mkdir -p ${TARGET}/wisnuc
 debootstrap --variant=minbase --arch=amd64 --include=ca-certificates \
   trixie ${TARGET} https://mirrors.tuna.tsinghua.edu.cn/debian/
 
-cp assets/linux-image-4.3.3.001+_001_amd64.deb ${TARGET}
+cp "$KERNEL_DEB" "${TARGET}/$KDEB"
+cp "$INITRAMFS" ${TARGET}/initramfs-empty.gz
 
 cp assets/imageburn.sh ${TARGET}/wisnuc
 
@@ -54,6 +66,14 @@ URIs: https://mirrors.tuna.tsinghua.edu.cn/debian-security
 Suites: trixie-security
 Components: main contrib non-free non-free-firmware
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+
+# 非交互安装：conffile 冲突时保留本地版本，避免 dpkg 停下来等输入
+cat > ${TARGET}/etc/apt/apt.conf.d/99force-confold <<'EOF'
+Dpkg::Options {
+  "--force-confdef";
+  "--force-confold";
+};
 EOF
 
 # minbase 基础系统不会预建 /etc/systemd/network，需先创建
@@ -120,8 +140,11 @@ chroot ${TARGET} /bin/bash -c "apt update"
 # 只装 systemd 本体、不装 systemd-sysv，缺了它内核会报
 #   run-init: can't execute '/sbin/init': No such file or directory
 # 导致烧录 U 盘根本无法启动。
-chroot ${TARGET} /bin/bash -c "apt -y install initramfs-tools parted systemd-sysv"
-chroot ${TARGET} /bin/bash -c "dpkg -i linux-image-4.3.3.001+_001_amd64.deb"
+# 烧录环境需要 fdisk / mkfs.ext4：Debian 13 minbase 不再包含它们，
+# 缺了会导致 imageburn.sh 一执行就失败（旧版镜像刷机失败的原因之一）。
+chroot ${TARGET} /bin/bash -c "apt -y install fdisk e2fsprogs parted systemd-sysv"
+chroot ${TARGET} /bin/bash -c "dpkg -i $KDEB"
+chroot ${TARGET} /bin/bash -c "apt-mark hold $KERNEL_PKG"
 
 # this is not necessary, install kernel will update initramfs automatically
 # chroot ${TARGET} /bin/bash -c "update-initramfs -u -k all"
@@ -135,14 +158,24 @@ if [ "$1" == "--debug" ] || [ "$1" == "-d" ]; then
   chroot ${TARGET} /bin/bash -c "adduser wisnuc sudo"
   chroot ${TARGET} /bin/bash -c "systemctl enable systemd-networkd"
   chroot ${TARGET} /bin/bash -c "systemctl enable systemd-resolved"
+  # debug 镜像只用于启动调试（netconsole/SSH），绝不能自动刷机
+  chroot ${TARGET} /bin/bash -c "systemctl disable wisnuc-imageburn 2>/dev/null || true"
 else
   echo "skip extra packages and enable auto-burn"
   chroot ${TARGET} /bin/bash -c "systemctl enable wisnuc-imageburn"
 fi
 
-ln -s vmlinuz-4.3.3.001+ ${TARGET}/boot/bzImage
-ln -s initrd.img-4.3.3.001+ ${TARGET}/boot/ramdisk
-echo "console=tty0 console=ttyS0,115200 root=UUID=${UUID} rootwait" > ${TARGET}/boot/cmdline
+cp -f ${TARGET}/initramfs-empty.gz ${TARGET}/boot/initrd.img-$KREL
+# u-boot 直接读 /boot/bzImage、/boot/ramdisk：用真实文件而不是符号链接，
+# 避免 2015 年的老 u-boot 在 ext4 上读 symlink 失败
+cp -f ${TARGET}/boot/vmlinuz-$KREL ${TARGET}/boot/bzImage
+cp -f ${TARGET}/boot/initrd.img-$KREL ${TARGET}/boot/ramdisk
+# 5.15 内核 USB/SCSI/SD/MMC/ext4 全内置，root 直接用设备路径；
+# 注意：没有 initramfs 时内核不认 root=UUID=，会一直停在
+#   Waiting for root device UUID=...
+# 板子上除 eMMC(mmcbblk0) 外只有这个 U 盘，固定为 /dev/sda1。
+# 8250.nr_uarts=0 防止 8250 占用 0x3e8 与 PM51 vUART 冲突（imageburn 要写 /proc/BOARD_io）。
+echo "console=tty0 console=ttyS0,115200 root=/dev/sda1 rootwait rw pci=nocrs panic=10 8250.nr_uarts=0" > ${TARGET}/boot/cmdline
 echo "UUID=${UUID} / ext4 errors=remount-ro 0 1" > ${TARGET}/etc/fstab
 
 chroot ${TARGET} /bin/bash -c "apt clean"
@@ -152,7 +185,8 @@ umount ${TARGET}/proc
 umount ${TARGET}/dev/pts
 umount ${TARGET}/dev
 
-rm ${TARGET}/linux-image-4.3.3.001+_001_amd64.deb
+rm -f ${TARGET}/"$KDEB" ${TARGET}/initramfs-empty.gz
+rm -f ${TARGET}/etc/apt/apt.conf.d/99force-confold
 # 移除 chroot 期间用的 policy-rc.d，避免最终镜像里带着它导致首次启动时服务无法被 init 脚本拉起
 rm -f ${TARGET}/usr/sbin/policy-rc.d
 

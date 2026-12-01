@@ -11,6 +11,17 @@ export DEBCONF_NONINTERACTIVE_SEEN=true
 
 TARGET=target/emmc
 OUTPUT=output
+mkdir -p ${OUTPUT}
+
+# ws215i 5.15 内核（自编，见 https://github.com/zhuwenbing/ws215i-kernel-5.15）
+# 可用环境变量覆盖，便于升级内核版本
+KERNEL_DEB=${KERNEL_DEB:-assets/linux-image-5.15.226-ws215i_5.15.226-ws215i-16_amd64.deb}
+KERNEL_PKG=${KERNEL_PKG:-linux-image-5.15.226-ws215i}
+KREL=${KREL:-5.15.226-ws215i}
+INITRAMFS=${INITRAMFS:-assets/initramfs-boot.gz}
+[ -f "$KERNEL_DEB" ] || { echo "缺少内核包 $KERNEL_DEB"; exit 1; }
+[ -f "$INITRAMFS" ] || { echo "缺少 initramfs $INITRAMFS"; exit 1; }
+KDEB=$(basename "$KERNEL_DEB")
 
 # 上次运行若在卸载前失败，会残留挂载的 /dev /proc /sys；
 # 先卸载再删除，否则 rm -rf 会遍历已挂载的 proc/sys 报 Operation not permitted
@@ -30,7 +41,8 @@ mkdir -p ${TARGET}
 #     apt update / apt install 走 HTTPS 时不会因为 chroot 缺 CA 而握手失败。
 debootstrap --variant=minbase --arch=amd64 --include=ca-certificates \
   trixie ${TARGET} https://mirrors.tuna.tsinghua.edu.cn/debian/
-cp assets/linux-image-4.3.3.001+_001_amd64.deb ${TARGET}
+cp "$KERNEL_DEB" "${TARGET}/$KDEB"
+cp "$INITRAMFS" ${TARGET}/initramfs-boot.gz
 
 # debootstrap 会按命令行 URL 写一份 legacy /etc/apt/sources.list（只有 main 组件），
 # 我们用 DEB822 格式的完整源（含 updates / security / non-free 等）覆盖它，
@@ -38,6 +50,15 @@ cp assets/linux-image-4.3.3.001+_001_amd64.deb ${TARGET}
 rm -f ${TARGET}/etc/apt/sources.list
 mkdir -p ${TARGET}/etc/apt/sources.list.d
 cp assets/debian.sources ${TARGET}/etc/apt/sources.list.d/debian.sources
+
+# 非交互安装：遇到 conffile 冲突时自动保留本地版本，否则 dpkg 会停下来等输入
+# （例如本脚本预先写好的 /etc/systemd/timesyncd.conf 与包内版本冲突）
+cat > ${TARGET}/etc/apt/apt.conf.d/99force-confold <<'EOF'
+Dpkg::Options {
+  "--force-confdef";
+  "--force-confold";
+};
+EOF
 
 touch ${TARGET}/etc/firstboot
 
@@ -139,11 +160,11 @@ chroot ${TARGET} /bin/bash -c "useradd wisnuc -b /home -m -s /bin/bash"
 chroot ${TARGET} /bin/bash -c "echo wisnuc:wisnuc | chpasswd"
 chroot ${TARGET} /bin/bash -c "adduser wisnuc sudo"
 
-# 安装 ws215i 定制内核（4.3.3）并 hold，避免被后续 apt 升级/替换掉。
+# 安装自编 ws215i 5.15 内核并 hold，避免被后续 apt 升级/替换掉。
 # Debian 13 没有 Ubuntu 的 linux-image-generic/linux-headers-generic meta 包
 # （debootstrap minbase 也不安装 meta 内核），因此直接 hold 定制内核包本身。
-chroot ${TARGET} /bin/bash -c "dpkg -i linux-image-4.3.3.001+_001_amd64.deb"
-chroot ${TARGET} /bin/bash -c "apt-mark hold linux-image-4.3.3.001+"
+chroot ${TARGET} /bin/bash -c "dpkg -i $KDEB"
+chroot ${TARGET} /bin/bash -c "apt-mark hold $KERNEL_PKG"
 
 # This does not work in chroot-ed environment.
 # chroot ${TARGET} /bin/bash -c "timedatectl timedatectl set-timezone Asia/Shanghai"
@@ -154,11 +175,27 @@ chroot ${TARGET} /bin/bash -c "apt-mark hold linux-image-4.3.3.001+"
 chroot ${TARGET} /bin/bash -c "systemctl enable systemd-networkd"
 chroot ${TARGET} /bin/bash -c "systemctl enable systemd-resolved"
 chroot ${TARGET} /bin/bash -c "systemctl enable wisnuc-firstboot"
+
+# 风扇/电源灯温控 + 硬件看门狗（PM51）
+mkdir -p ${TARGET}/usr/local/sbin
+install -m 0755 assets/ws215i-fan.sh ${TARGET}/usr/local/sbin/ws215i-fan.sh
+install -m 0644 assets/ws215i-fan.service ${TARGET}/lib/systemd/system/ws215i-fan.service
+mkdir -p ${TARGET}/etc/systemd/system.conf.d
+install -m 0644 assets/10-watchdog.conf ${TARGET}/etc/systemd/system.conf.d/10-watchdog.conf
+chroot ${TARGET} /bin/bash -c "systemctl enable ws215i-fan"
+# coretemp 是模块，开机自动加载后才能读 CPU 温度供风扇守护使用
+echo coretemp >> ${TARGET}/etc/modules
 # samba/minidlna 不再安装，故无需（也无法）禁用其服务
 
-ln -s vmlinuz-4.3.3.001+ ${TARGET}/boot/bzImage
-ln -s initrd.img-4.3.3.001+ ${TARGET}/boot/ramdisk
-echo "console=tty0 console=ttyS0,115200 root=/dev/mmcblk0p1 rootwait" > ${TARGET}/boot/cmdline
+# 用最小的 busybox initramfs 覆盖 deb postinst 生成的大 initrd：
+# MMC/SATA/ext4 均编译进内核，这个 initrd 已在实机验证。
+cp -f ${TARGET}/initramfs-boot.gz ${TARGET}/boot/initrd.img-$KREL
+# u-boot 直接读 /boot/bzImage、/boot/ramdisk：用真实文件而不是符号链接，
+# 避免 2015 年的老 u-boot 在 ext4 上读 symlink 失败
+cp -f ${TARGET}/boot/vmlinuz-$KREL ${TARGET}/boot/bzImage
+cp -f ${TARGET}/boot/initrd.img-$KREL ${TARGET}/boot/ramdisk
+# rw pci=nocrs 必需；8250.nr_uarts=0 防止 8250 占用 0x3e8 与 PM51 vUART 冲突
+echo "console=tty0 console=ttyS0,115200 root=/dev/mmcblk0p1 rootwait rw pci=nocrs panic=10 8250.nr_uarts=0" > ${TARGET}/boot/cmdline
 echo "/dev/mmcblk0p1 / ext4 errors=remount-ro 0 1" > ${TARGET}/etc/fstab
 
 chroot ${TARGET} /bin/bash -c "apt clean"
@@ -168,7 +205,8 @@ umount ${TARGET}/proc
 umount ${TARGET}/dev/pts
 umount ${TARGET}/dev
 
-rm -rf ${TARGET}/linux-image-4.3.3.001+_001_amd64.deb
+rm -f ${TARGET}/"$KDEB" ${TARGET}/initramfs-boot.gz
+rm -f ${TARGET}/etc/apt/apt.conf.d/99force-confold
 # 移除 chroot 期间用的 policy-rc.d，避免最终镜像里带着它导致首次启动时服务无法被 init 脚本拉起
 rm -f ${TARGET}/usr/sbin/policy-rc.d
 

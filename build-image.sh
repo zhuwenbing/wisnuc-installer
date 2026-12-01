@@ -7,6 +7,7 @@ UUID=7dec5069-3524-4a8f-b838-ee00613cd30b
 MNT=tmp/mnt
 TMP=tmp/imagify
 OUTPUT=output
+mkdir -p ${OUTPUT}
 
 # --- 自愈 /dev（VMware/精简环境可能未正确填充 /dev 设备节点）---
 # build-image 依赖 /dev/zero（dd 建镜像）与 loop 设备（losetup/mount），
@@ -85,9 +86,10 @@ echo "partprobe"
 partprobe /dev/loop0
 
 echo "make ext4 file system"
-# -O ^orphan_file,^metadata_csum_seed：关闭现代 e2fsprogs(>=1.47) 默认开启、但旧
-# ext4 读取端（DiskGenius/旧 u-boot）不识别的新特性，保证烧录镜像兼容早期工具
-mkfs.ext4 -U $UUID -O ^orphan_file,^metadata_csum_seed /dev/loop0p1
+# -O ^64bit,^metadata_csum,^metadata_csum_seed,^orphan_file：关闭现代 e2fsprogs(>=1.47)
+# 默认开启、但 2015 年的 u-boot ext4 驱动不识别的新特性（64bit / metadata_csum 等）。
+# 否则 u-boot 会认为分区“不是文件系统”，U 盘启动失败并回落到 eMMC。
+mkfs.ext4 -U $UUID -O ^64bit,^metadata_csum,^metadata_csum_seed,^orphan_file /dev/loop0p1
 
 echo "mount"
 mount -t ext4 /dev/loop0p1 $MNT
@@ -102,6 +104,8 @@ fi
 
 echo "cp $OUTPUT/ws215i-debian13-rootfs-emmc-base.tar.gz" 
 cp $OUTPUT/ws215i-debian13-rootfs-emmc-base.tar.gz ${MNT}/wisnuc
+# 供 imageburn.sh 在写 eMMC 前校验从 U 盘读入内存的镜像完整性
+( cd ${MNT}/wisnuc && sha256sum ws215i-debian13-rootfs-emmc-base.tar.gz > emmc.sha256 )
 
 sync
 umount $MNT || { echo "ERROR: 卸载 ${MNT} 失败，镜像可能未完全同步，已中止（请勿烧录未校验镜像）" >&2; exit 1; }
