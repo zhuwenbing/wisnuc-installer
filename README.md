@@ -141,7 +141,7 @@ ws215i-debian13-build-${时间戳}-debug.img
 
 `assets` 目录下包含：
 
-1. ws215i 定制内核包（debian 格式）：`linux-image-5.15.226-ws215i_*_amd64.deb`（自编 5.15.226，源码见 <https://github.com/zhuwenbing/ws215i-kernel-5.15>）
+1. ws215i 定制内核包（debian 格式）：`linux-image-5.15.227-ws215i_*_amd64.deb`（自编 5.15.227，源码见 <https://github.com/zhuwenbing/ws215i-kernel-5.15>）
 2. `initramfs-boot.gz`：配合 5.15 内核的最小 busybox initramfs（挂载 eMMC 后 switch_root）
 3. `ws215i-fan.sh` / `ws215i-fan.service` / `10-watchdog.conf`：风扇、电源灯、硬件看门狗
 4. 原厂 4.3.3 内核包 `linux-image-4.3.3.001+_001_amd64.deb`（仅作参考，镜像已不再使用）
@@ -171,24 +171,24 @@ ws215i-debian13-build-${时间戳}-debug.img
 
 ## 内核
 
-镜像使用的内核为自编 `5.15.226-ws215i`，源码与构建脚本在
+镜像使用的内核为自编 `5.15.227-ws215i`，源码与构建脚本在
 <https://github.com/zhuwenbing/ws215i-kernel-5.15>。
 
 重新生成内核 deb：
 
 ```bash
 # 在 ws215i-kernel-5.15 仓库中
-SRC=/path/to/linux-5.15.226 ./scripts/rebuild-kernel.sh
-cd /path/to/linux-5.15.226 && make -j$(nproc) bindeb-pkg
-# 把生成的 linux-image-5.15.226-ws215i_*.deb 拷到本仓库 assets/
+SRC=/path/to/linux-5.15.227 ./scripts/rebuild-kernel.sh
+cd /path/to/linux-5.15.227 && make -j$(nproc) bindeb-pkg
+# 把生成的 linux-image-5.15.227-ws215i_*.deb 拷到本仓库 assets/
 ```
 
 如果升级内核版本，构建本仓库时用环境变量覆盖：
 
 ```bash
-sudo KERNEL_DEB=assets/linux-image-5.15.226-ws215i_xxx_amd64.deb \
-     KERNEL_PKG=linux-image-5.15.226-ws215i \
-     KREL=5.15.226-ws215i \
+sudo KERNEL_DEB=assets/linux-image-5.15.227-ws215i_xxx_amd64.deb \
+     KERNEL_PKG=linux-image-5.15.227-ws215i \
+     KREL=5.15.227-ws215i \
      ./build-rootfs-emmc-base.sh
 ```
 
