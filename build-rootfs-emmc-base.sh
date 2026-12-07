@@ -15,7 +15,7 @@ mkdir -p ${OUTPUT}
 
 # ws215i 5.15 内核（自编，见 https://github.com/zhuwenbing/ws215i-kernel-5.15）
 # 可用环境变量覆盖，便于升级内核版本
-KERNEL_DEB=${KERNEL_DEB:-assets/linux-image-5.15.227-ws215i_5.15.227-ws215i-1_amd64.deb}
+KERNEL_DEB=${KERNEL_DEB:-assets/linux-image-5.15.227-ws215i_5.15.227-ws215i-2_amd64.deb}
 KERNEL_PKG=${KERNEL_PKG:-linux-image-5.15.227-ws215i}
 KREL=${KREL:-5.15.227-ws215i}
 INITRAMFS=${INITRAMFS:-assets/initramfs-boot.gz}
