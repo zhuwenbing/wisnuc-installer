@@ -22,8 +22,9 @@ WITH_WD=0
 
 echo "== 1/6 zram swap（压缩内存，避免 eMMC 承受 swap 随机写） =="
 ZRAM_GEN=0
-if [ -x /lib/systemd/systemd-zram-setup ] ||
-   [ -x /usr/lib/systemd/systemd-zram-setup ]; then
+if [ -x /usr/lib/systemd/system-generators/systemd-zram-generator ] ||
+   [ -x /lib/systemd/system-generators/systemd-zram-generator ] ||
+   dpkg -s systemd-zram-generator >/dev/null 2>&1; then
 	ZRAM_GEN=1
 fi
 if modprobe zram 2>/dev/null; then
@@ -36,9 +37,15 @@ compression-algorithm = zstd
 swap-priority = 100
 EOS
 		systemctl daemon-reload >/dev/null 2>&1
-		systemctl start systemd-zram-setup@zram0.service >/dev/null 2>&1 || true
-		echo "  已使用 systemd-zram-generator"
-	else
+		if systemctl start systemd-zram-setup@zram0.service >/dev/null 2>&1 &&
+		   swapon --show=NAME --noheadings 2>/dev/null | grep -q zram0; then
+			echo "  已使用 systemd-zram-generator"
+		else
+			echo "  generator 未能生效，回退自建服务"
+			ZRAM_GEN=0
+		fi
+	fi
+	if [ "$ZRAM_GEN" = 0 ]; then
 		# 老系统（如 Ubuntu 16.04）没有 zram-generator，用自建服务
 		cat > /usr/local/sbin/ws215i-zram.sh <<'EOS'
 #!/bin/sh
