@@ -21,8 +21,26 @@ WITH_WD=0
 [ "${1:-}" = "--with-watchdog" ] && WITH_WD=1
 
 echo "== 1/6 zram swap（压缩内存，避免 eMMC 承受 swap 随机写） =="
+ZRAM_GEN=0
+if [ -x /lib/systemd/systemd-zram-setup ] ||
+   [ -x /usr/lib/systemd/systemd-zram-setup ]; then
+	ZRAM_GEN=1
+fi
 if modprobe zram 2>/dev/null; then
-	cat > /usr/local/sbin/ws215i-zram.sh <<'EOS'
+	if [ "$ZRAM_GEN" = 1 ]; then
+		# 与刷机镜像一致：优先用 systemd-zram-generator
+		cat > /etc/systemd/zram-generator.conf <<'EOS'
+[zram0]
+zram-size = min(ram / 2, 1024)
+compression-algorithm = zstd
+swap-priority = 100
+EOS
+		systemctl daemon-reload >/dev/null 2>&1
+		systemctl start systemd-zram-setup@zram0.service >/dev/null 2>&1 || true
+		echo "  已使用 systemd-zram-generator"
+	else
+		# 老系统（如 Ubuntu 16.04）没有 zram-generator，用自建服务
+		cat > /usr/local/sbin/ws215i-zram.sh <<'EOS'
 #!/bin/sh
 # 容量 min(RAM/2, 1024M)，zstd 压缩，优先级 100
 set -e
@@ -44,9 +62,9 @@ echo "${SIZE_MB}M" > /sys/block/zram0/disksize
 mkswap /dev/zram0 >/dev/null
 swapon -p 100 /dev/zram0
 EOS
-	chmod 0755 /usr/local/sbin/ws215i-zram.sh
+		chmod 0755 /usr/local/sbin/ws215i-zram.sh
 
-	cat > /etc/systemd/system/ws215i-zram.service <<'EOS'
+		cat > /etc/systemd/system/ws215i-zram.service <<'EOS'
 [Unit]
 Description=ws215i zram swap
 After=systemd-modules-load.service
@@ -59,16 +77,18 @@ ExecStart=/usr/local/sbin/ws215i-zram.sh
 [Install]
 WantedBy=multi-user.target
 EOS
-	systemctl daemon-reload >/dev/null 2>&1
-	systemctl enable ws215i-zram.service >/dev/null 2>&1
-	/usr/local/sbin/ws215i-zram.sh || echo "  警告：zram 初始化失败"
+		systemctl daemon-reload >/dev/null 2>&1
+		systemctl enable ws215i-zram.service >/dev/null 2>&1
+		/usr/local/sbin/ws215i-zram.sh || echo "  警告：zram 初始化失败"
+	fi
 	swapon --show 2>/dev/null | sed 's/^/  /'
 else
 	echo "  跳过：内核没有 zram 模块（CONFIG_ZRAM）"
 fi
 
 echo "== 2/6 vm.swappiness=100 =="
-cat > /etc/sysctl.d/99-ws215i-zram.conf <<'EOS'
+rm -f /etc/sysctl.d/99-ws215i-zram.conf
+cat > /etc/sysctl.d/99-zram.conf <<'EOS'
 # zram 场景优先压缩匿名页，而不是丢弃页缓存
 vm.swappiness = 100
 EOS
@@ -163,12 +183,9 @@ done
 EOS
 	chmod 0755 /usr/local/sbin/ws215i-fan.sh
 
-	# 刷机镜像把 unit 放在 /lib/systemd/system；已存在就不重复写 /etc 副本
-	if [ -f /lib/systemd/system/ws215i-fan.service ] ||
-	   [ -f /usr/lib/systemd/system/ws215i-fan.service ]; then
-		echo "  系统已自带 ws215i-fan.service，仅启用"
-	else
-		cat > /etc/systemd/system/ws215i-fan.service <<'EOS'
+	# 统一放在 /etc/systemd/system，清掉旧镜像可能留在 /lib 下的同名 unit
+	rm -f /lib/systemd/system/ws215i-fan.service /usr/lib/systemd/system/ws215i-fan.service
+	cat > /etc/systemd/system/ws215i-fan.service <<'EOS'
 [Unit]
 Description=WS215i fan and power LED thermal control
 After=systemd-modules-load.service
@@ -184,7 +201,6 @@ Nice=10
 [Install]
 WantedBy=multi-user.target
 EOS
-	fi
 	systemctl daemon-reload >/dev/null 2>&1
 	systemctl enable ws215i-fan.service >/dev/null 2>&1
 	systemctl restart ws215i-fan.service >/dev/null 2>&1 || true

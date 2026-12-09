@@ -184,12 +184,13 @@ chroot ${TARGET} /bin/bash -c "apt -y install avahi-daemon avahi-utils udisks2"
 # 虽然不是错误，但容易被误认为失败。
 chroot ${TARGET} /bin/bash -c "apt -y install dialog libterm-readline-perl-perl"
 # zram：用压缩内存做 swap，避免 eMMC 承受 swap 的 4K 随机写。
-# 注意需要内核开启 CONFIG_ZRAM/CONFIG_ZSMALLOC（当前 5.15 内核尚未开启）。
+# 内核已开启 CONFIG_ZRAM/CONFIG_ZSMALLOC。
 chroot ${TARGET} /bin/bash -c "apt -y install systemd-zram-generator"
 cat > ${TARGET}/etc/systemd/zram-generator.conf <<'EOF'
 [zram0]
 zram-size = min(ram / 2, 1024)
 compression-algorithm = zstd
+swap-priority = 100
 EOF
 cat > ${TARGET}/etc/sysctl.d/99-zram.conf <<'EOF'
 # zram 场景用高 swappiness，优先压缩内存而不是丢弃页缓存
@@ -228,9 +229,9 @@ chroot ${TARGET} /bin/bash -c "systemctl enable fake-hwclock 2>/dev/null || true
 chroot ${TARGET} /bin/bash -c "systemctl enable wisnuc-firstboot"
 
 # 风扇/电源灯温控 + 硬件看门狗（PM51）
-mkdir -p ${TARGET}/usr/local/sbin
+mkdir -p ${TARGET}/usr/local/sbin ${TARGET}/etc/systemd/system
 install -m 0755 assets/ws215i-fan.sh ${TARGET}/usr/local/sbin/ws215i-fan.sh
-install -m 0644 assets/ws215i-fan.service ${TARGET}/lib/systemd/system/ws215i-fan.service
+install -m 0644 assets/ws215i-fan.service ${TARGET}/etc/systemd/system/ws215i-fan.service
 mkdir -p ${TARGET}/etc/systemd/system.conf.d
 install -m 0644 assets/10-watchdog.conf ${TARGET}/etc/systemd/system.conf.d/10-watchdog.conf
 chroot ${TARGET} /bin/bash -c "systemctl enable ws215i-fan"
