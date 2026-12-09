@@ -43,9 +43,15 @@ EOS
 		if [ -w /sys/block/zram0/reset ]; then
 			echo 1 > /sys/block/zram0/reset 2>/dev/null || true
 		fi
-		if systemctl start systemd-zram-setup@zram0.service >/dev/null 2>&1 &&
+		if systemctl restart systemd-zram-setup@zram0.service >/dev/null 2>&1 &&
 		   swapon --show=NAME --noheadings 2>/dev/null | grep -q zram0; then
 			echo "  已使用 systemd-zram-generator"
+			# 成功接管后移除旧的自建回退服务，避免下次开机抢设备
+			if [ -f /etc/systemd/system/ws215i-zram.service ]; then
+				systemctl disable --now ws215i-zram.service >/dev/null 2>&1 || true
+				rm -f /etc/systemd/system/ws215i-zram.service /usr/local/sbin/ws215i-zram.sh
+				systemctl daemon-reload >/dev/null 2>&1
+			fi
 		else
 			echo "  generator 未能生效，回退自建服务"
 			ZRAM_GEN=0
