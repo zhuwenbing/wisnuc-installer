@@ -22,8 +22,9 @@ WITH_WD=0
 
 echo "== 1/6 zram swap（压缩内存，避免 eMMC 承受 swap 随机写） =="
 ZRAM_GEN=0
-if [ -x /usr/lib/systemd/system-generators/systemd-zram-generator ] ||
-   [ -x /lib/systemd/system-generators/systemd-zram-generator ] ||
+if [ -x /usr/lib/systemd/system-generators/zram-generator ] ||
+   [ -x /lib/systemd/system-generators/zram-generator ] ||
+   [ -x /usr/lib/systemd/system-generators/systemd-zram-generator ] ||
    dpkg -s systemd-zram-generator >/dev/null 2>&1; then
 	ZRAM_GEN=1
 fi
