@@ -3,13 +3,13 @@
 # 适用于「已升级 ws215i 内核、但没有重新刷机」的系统（Ubuntu 16.04 / Debian 13 均可）
 #
 # 用法：
-#   sudo bash enable-ws215i-extras.sh                  # zram / swappiness / noatime / journald / coretemp
+#   sudo bash enable-ws215i-extras.sh                  # zram / swappiness / noatime / journald / coretemp / 风扇
 #   sudo bash enable-ws215i-extras.sh --with-watchdog  # 额外启用 PM51 硬件看门狗（20s）
 #
 # 说明：
 #   - 幂等，可重复执行；
 #   - 修改 /etc/fstab、/etc/systemd/journald.conf 前会保留 .bak 备份；
-#   - ws215i-fan 脚本/服务不在范围内（按需自行维护）。
+#   - 只用 shell/awk/systemctl，不依赖 python3。
 set -uo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -20,7 +20,7 @@ fi
 WITH_WD=0
 [ "${1:-}" = "--with-watchdog" ] && WITH_WD=1
 
-echo "== 1/5 zram swap（压缩内存，避免 eMMC 承受 swap 随机写） =="
+echo "== 1/6 zram swap（压缩内存，避免 eMMC 承受 swap 随机写） =="
 if modprobe zram 2>/dev/null; then
 	cat > /usr/local/sbin/ws215i-zram.sh <<'EOS'
 #!/bin/sh
@@ -67,47 +67,49 @@ else
 	echo "  跳过：内核没有 zram 模块（CONFIG_ZRAM）"
 fi
 
-echo "== 2/5 vm.swappiness=100 =="
+echo "== 2/6 vm.swappiness=100 =="
 cat > /etc/sysctl.d/99-ws215i-zram.conf <<'EOS'
 # zram 场景优先压缩匿名页，而不是丢弃页缓存
 vm.swappiness = 100
 EOS
 sysctl -q -w vm.swappiness=100 2>/dev/null || true
 
-echo "== 3/5 根分区 noatime（减少 eMMC 写入） =="
-if command -v python3 >/dev/null 2>&1; then
-	python3 - <<'PY'
-import shutil, sys
-p = '/etc/fstab'
-try:
-    lines = open(p).read().splitlines()
-except OSError:
-    sys.exit(2)
-changed = False
-out = []
-for ln in lines:
-    f = ln.split()
-    if len(f) >= 4 and not ln.lstrip().startswith('#') and f[1] == '/' and f[2] == 'ext4':
-        if 'noatime' not in f[3].split(','):
-            f[3] = f[3] + ',noatime'
-            ln = ' '.join(f)
-            changed = True
-    out.append(ln)
-if changed:
-    shutil.copy2(p, p + '.bak')
-    open(p, 'w').write('\n'.join(out) + '\n')
-sys.exit(0 if changed else 1)
-PY
-	case $? in
-		0) mount -o remount / 2>/dev/null && echo "  已添加 noatime 并重新挂载" ;;
-		1) echo "  已是 noatime，跳过" ;;
-		*) echo "  警告：未找到根分区 fstab 条目" ;;
-	esac
+echo "== 3/6 根分区 noatime（减少 eMMC 写入） =="
+awk '
+BEGIN { changed = 0 }
+{
+	line = $0
+	if (line !~ /^[[:space:]]*#/ && NF >= 4 && $2 == "/" && $3 == "ext4") {
+		n = split($4, opts, ",")
+		found = 0
+		for (i = 1; i <= n; i++)
+			if (opts[i] == "noatime") found = 1
+		if (!found) {
+			$4 = $4 ",noatime"
+			line = $1
+			for (i = 2; i <= NF; i++) line = line " " $i
+			changed = 1
+		}
+	}
+	print line
+}
+END { exit changed ? 0 : 1 }
+' /etc/fstab > /tmp/fstab.new
+rc=$?
+if [ "$rc" = 0 ]; then
+	cp -a /etc/fstab /etc/fstab.bak
+	cat /tmp/fstab.new > /etc/fstab
+	rm -f /tmp/fstab.new
+	mount -o remount / 2>/dev/null && echo "  已添加 noatime 并重新挂载"
+elif [ "$rc" = 1 ]; then
+	rm -f /tmp/fstab.new
+	echo "  已是 noatime，跳过"
 else
-	echo "  跳过：没有 python3"
+	rm -f /tmp/fstab.new
+	echo "  警告：未找到根分区 fstab 条目"
 fi
 
-echo "== 4/5 journald 限制 100M =="
+echo "== 4/6 journald 限制 100M =="
 if ! grep -q '^SystemMaxUse=100M' /etc/systemd/journald.conf 2>/dev/null; then
 	cp -a /etc/systemd/journald.conf /etc/systemd/journald.conf.bak 2>/dev/null || true
 	printf '\nSystemMaxUse=100M\n' >> /etc/systemd/journald.conf
@@ -117,12 +119,72 @@ else
 	echo "  已设置，跳过"
 fi
 
-echo "== 5/5 coretemp 模块（风扇守护读取温度） =="
+echo "== 5/6 coretemp 模块（风扇守护读取温度） =="
 grep -qx 'coretemp' /etc/modules 2>/dev/null || echo 'coretemp' >> /etc/modules
 if modprobe coretemp 2>/dev/null; then
 	echo "  coretemp 已加载"
 else
 	echo "  警告：coretemp 加载失败，风扇脚本可能读不到温度"
+fi
+
+echo "== 6/6 风扇/电源灯温控（ws215i-fan） =="
+if [ -e /proc/FAN_io ]; then
+	cat > /usr/local/sbin/ws215i-fan.sh <<'EOS'
+#!/bin/bash
+# ws215i 风扇/电源灯温控守护（阈值来自原厂 fan-led-control.sh）
+T=/sys/class/hwmon/hwmon0
+while true; do
+  if [ -r "$T/temp2_input" ] && [ -r "$T/temp3_input" ]; then
+    t1=$(cat "$T/temp2_input" 2>/dev/null || echo 0)
+    t2=$(cat "$T/temp3_input" 2>/dev/null || echo 0)
+    max=$t1
+    [ "$t2" -gt "$max" ] && max=$t2
+    c=$((max / 1000))
+    if [ "$c" -ge 60 ]; then
+      echo 100 > /proc/FAN_io 2>/dev/null
+      echo "PWR_LED 3" > /proc/BOARD_io 2>/dev/null
+    elif [ "$c" -ge 50 ]; then
+      echo 75 > /proc/FAN_io 2>/dev/null
+      echo "PWR_LED 2" > /proc/BOARD_io 2>/dev/null
+    elif [ "$c" -ge 40 ]; then
+      echo 50 > /proc/FAN_io 2>/dev/null
+      echo "PWR_LED 1" > /proc/BOARD_io 2>/dev/null
+    else
+      echo 25 > /proc/FAN_io 2>/dev/null
+      echo "PWR_LED 0" > /proc/BOARD_io 2>/dev/null
+    fi
+  else
+    # 温度不可用时给出安全值
+    echo 50 > /proc/FAN_io 2>/dev/null
+    echo "PWR_LED 1" > /proc/BOARD_io 2>/dev/null
+  fi
+  sleep 5
+done
+EOS
+	chmod 0755 /usr/local/sbin/ws215i-fan.sh
+
+	cat > /etc/systemd/system/ws215i-fan.service <<'EOS'
+[Unit]
+Description=WS215i fan and power LED thermal control
+After=systemd-modules-load.service
+ConditionPathExists=/proc/FAN_io
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/ws215i-fan.sh
+Restart=always
+RestartSec=5
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
+EOS
+	systemctl daemon-reload >/dev/null 2>&1
+	systemctl enable ws215i-fan.service >/dev/null 2>&1
+	systemctl restart ws215i-fan.service >/dev/null 2>&1 || true
+	echo "  已安装并启动 ws215i-fan.service"
+else
+	echo "  跳过：/proc/FAN_io 不存在（PM51 驱动未加载）"
 fi
 
 if [ "$WITH_WD" = 1 ]; then

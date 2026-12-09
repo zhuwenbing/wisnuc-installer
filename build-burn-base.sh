@@ -17,7 +17,7 @@ mkdir -p ${OUTPUT}
 
 # 烧录 U 盘也使用 5.15 内核：USB/SCSI/SD/MMC/ext4 全部内置，
 # 不依赖 initrd 里的模块，也不需要识别厂商 4.3.3 的 UUID 逻辑。
-KERNEL_DEB=${KERNEL_DEB:-assets/linux-image-5.15.227-ws215i_5.15.227-ws215i-2_amd64.deb}
+KERNEL_DEB=${KERNEL_DEB:-assets/linux-image-5.15.227-ws215i_5.15.227-ws215i-5_amd64.deb}
 KERNEL_PKG=${KERNEL_PKG:-linux-image-5.15.227-ws215i}
 KREL=${KREL:-5.15.227-ws215i}
 INITRAMFS=${INITRAMFS:-assets/initramfs-empty.gz}
