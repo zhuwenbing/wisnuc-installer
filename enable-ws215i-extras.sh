@@ -163,7 +163,12 @@ done
 EOS
 	chmod 0755 /usr/local/sbin/ws215i-fan.sh
 
-	cat > /etc/systemd/system/ws215i-fan.service <<'EOS'
+	# 刷机镜像把 unit 放在 /lib/systemd/system；已存在就不重复写 /etc 副本
+	if [ -f /lib/systemd/system/ws215i-fan.service ] ||
+	   [ -f /usr/lib/systemd/system/ws215i-fan.service ]; then
+		echo "  系统已自带 ws215i-fan.service，仅启用"
+	else
+		cat > /etc/systemd/system/ws215i-fan.service <<'EOS'
 [Unit]
 Description=WS215i fan and power LED thermal control
 After=systemd-modules-load.service
@@ -179,6 +184,7 @@ Nice=10
 [Install]
 WantedBy=multi-user.target
 EOS
+	fi
 	systemctl daemon-reload >/dev/null 2>&1
 	systemctl enable ws215i-fan.service >/dev/null 2>&1
 	systemctl restart ws215i-fan.service >/dev/null 2>&1 || true
