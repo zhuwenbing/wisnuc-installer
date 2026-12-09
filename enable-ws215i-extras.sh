@@ -38,6 +38,11 @@ compression-algorithm = zstd
 swap-priority = 100
 EOS
 		systemctl daemon-reload >/dev/null 2>&1
+		# 先清掉可能残留的 zram0（旧服务/上次失败留下的 disksize）
+		swapoff /dev/zram0 2>/dev/null || true
+		if [ -w /sys/block/zram0/reset ]; then
+			echo 1 > /sys/block/zram0/reset 2>/dev/null || true
+		fi
 		if systemctl start systemd-zram-setup@zram0.service >/dev/null 2>&1 &&
 		   swapon --show=NAME --noheadings 2>/dev/null | grep -q zram0; then
 			echo "  已使用 systemd-zram-generator"
@@ -57,8 +62,11 @@ if [ ! -e /dev/zram0 ] && [ -w /sys/class/zram-control/hot_add ]; then
 	echo 1 > /sys/class/zram-control/hot_add 2>/dev/null || true
 fi
 [ -e /dev/zram0 ] || exit 0
-# 已初始化过则跳过
-[ "$(cat /sys/block/zram0/disksize 2>/dev/null || echo 0)" = "0" ] || exit 0
+# 已在用作 swap 则跳过；有残留 disksize 但未启用则重置后重建
+grep -q '^/dev/zram0 ' /proc/swaps 2>/dev/null && exit 0
+if [ "$(cat /sys/block/zram0/disksize 2>/dev/null || echo 0)" != "0" ]; then
+	echo 1 > /sys/block/zram0/reset 2>/dev/null || true
+fi
 MEMKB=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)
 SIZE_MB=$((MEMKB / 2048))
 [ "$SIZE_MB" -gt 1024 ] && SIZE_MB=1024
