@@ -38,17 +38,31 @@ compression-algorithm = zstd
 swap-priority = 100
 EOS
 		systemctl daemon-reload >/dev/null 2>&1
-		# 先清掉可能残留的 zram0（旧服务/上次失败留下的 disksize）
-		swapoff /dev/zram0 2>/dev/null || true
-		if [ -w /sys/block/zram0/reset ]; then
-			echo 1 > /sys/block/zram0/reset 2>/dev/null || true
+		ZRAM_OK=0
+		if swapon --show=NAME --noheadings 2>/dev/null | grep -q zram0; then
+			ZRAM_OK=1
+		else
+			# 清掉残留设备后重建；generator 的 swap 由 dev-zram0.swap 单元激活
+			swapoff /dev/zram0 2>/dev/null || true
+			if [ -w /sys/block/zram0/reset ]; then
+				echo 1 > /sys/block/zram0/reset 2>/dev/null || true
+			fi
+			systemctl restart systemd-zram-setup@zram0.service >/dev/null 2>&1 || true
+			systemctl start dev-zram0.swap >/dev/null 2>&1 || true
+			i=0
+			while [ "$i" -lt 10 ]; do
+				swapon --show=NAME --noheadings 2>/dev/null | grep -q zram0 && break
+				sleep 0.3
+				i=$((i + 1))
+			done
+			swapon --show=NAME --noheadings 2>/dev/null | grep -q zram0 && ZRAM_OK=1
 		fi
-		if systemctl restart systemd-zram-setup@zram0.service >/dev/null 2>&1 &&
-		   swapon --show=NAME --noheadings 2>/dev/null | grep -q zram0; then
+		if [ "$ZRAM_OK" = 1 ]; then
 			echo "  已使用 systemd-zram-generator"
 			# 成功接管后移除旧的自建回退服务，避免下次开机抢设备
 			if [ -f /etc/systemd/system/ws215i-zram.service ]; then
-				systemctl disable --now ws215i-zram.service >/dev/null 2>&1 || true
+				systemctl disable ws215i-zram.service >/dev/null 2>&1 || true
+				systemctl stop ws215i-zram.service >/dev/null 2>&1 || true
 				rm -f /etc/systemd/system/ws215i-zram.service /usr/local/sbin/ws215i-zram.sh
 				systemctl daemon-reload >/dev/null 2>&1
 			fi
