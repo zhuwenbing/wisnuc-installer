@@ -185,11 +185,13 @@ chroot ${TARGET} /bin/bash -c "apt -y install avahi-daemon avahi-utils udisks2"
 chroot ${TARGET} /bin/bash -c "apt -y install dialog libterm-readline-perl-perl"
 # zram：用压缩内存做 swap，避免 eMMC 承受 swap 的 4K 随机写。
 # 内核已开启 CONFIG_ZRAM/CONFIG_ZSMALLOC。
+# 注意：本项目内核只编了 lzo/lzo-rle 后端（CONFIG_ZRAM_BACKEND_FORCE_LZO=y），
+# 这里写 zstd 会让 zram-generator 在启动时报 "algorithm not recognised" 警告。
 chroot ${TARGET} /bin/bash -c "apt -y install systemd-zram-generator"
 cat > ${TARGET}/etc/systemd/zram-generator.conf <<'EOF'
 [zram0]
 zram-size = min(ram / 2, 1024)
-compression-algorithm = zstd
+compression-algorithm = lzo-rle
 swap-priority = 100
 EOF
 cat > ${TARGET}/etc/sysctl.d/99-zram.conf <<'EOF'

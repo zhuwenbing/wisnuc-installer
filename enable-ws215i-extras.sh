@@ -34,7 +34,7 @@ if modprobe zram 2>/dev/null; then
 		cat > /etc/systemd/zram-generator.conf <<'EOS'
 [zram0]
 zram-size = min(ram / 2, 1024)
-compression-algorithm = zstd
+compression-algorithm = lzo-rle
 swap-priority = 100
 EOS
 		systemctl daemon-reload >/dev/null 2>&1
@@ -75,7 +75,7 @@ EOS
 		# 老系统（如 Ubuntu 16.04）没有 zram-generator，用自建服务
 		cat > /usr/local/sbin/ws215i-zram.sh <<'EOS'
 #!/bin/sh
-# 容量 min(RAM/2, 1024M)，zstd 压缩，优先级 100
+# 容量 min(RAM/2, 1024M)，压缩算法优先 zstd（内核支持时），否则用默认 lzo-rle；优先级 100
 set -e
 modprobe zram 2>/dev/null || true
 if [ ! -e /dev/zram0 ] && [ -w /sys/class/zram-control/hot_add ]; then

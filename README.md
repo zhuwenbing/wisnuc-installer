@@ -166,8 +166,9 @@ ws215i-debian13-build-${时间戳}-debug.img
 >
 > 刷机成功后 tar 会被改名为 `.done`；同一张 U 盘再次启动时不再刷机，只保持电源灯常亮。
 >
-> eMMC 系统使用 zram 作为 swap（约内存一半，zstd 压缩），不占 eMMC 写入；根分区 `noatime`，
-> journald 持久日志上限 100M。zram 需要内核开启 `CONFIG_ZRAM`，镜像内的 5.15 内核已包含。
+> eMMC 系统使用 zram 作为 swap（约内存一半，lzo-rle 压缩），不占 eMMC 写入；根分区 `noatime`，
+> journald 持久日志上限 100M。zram 需要内核开启 `CONFIG_ZRAM`，镜像内的 5.15 内核已包含；
+> 压缩后端只编了 lzo/lzo-rle，不要配置成 zstd，否则启动时 zram-generator 会告警。
 
 ## 内核
 
