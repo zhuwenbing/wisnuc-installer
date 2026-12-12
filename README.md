@@ -187,7 +187,7 @@ cd /path/to/linux-5.15.227 && make -j$(nproc) bindeb-pkg
 如果升级内核版本，构建本仓库时用环境变量覆盖：
 
 ```bash
-sudo KERNEL_DEB=assets/linux-image-5.15.227-ws215i_xxx_amd64.deb \
+sudo KERNEL_DEB=assets/linux-image-5.15.227-ws215i_5_amd64.deb \
      KERNEL_PKG=linux-image-5.15.227-ws215i \
      KREL=5.15.227-ws215i \
      ./build-rootfs-emmc-base.sh

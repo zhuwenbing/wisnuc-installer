@@ -71,3 +71,6 @@ typings/
 !tmp/.gitkeep
 !target/.gitkeep
 !output/.gitkeep
+
+# 6.x 内核为私有自用构建，不随本仓库分发
+assets/linux-image-6.*.deb
