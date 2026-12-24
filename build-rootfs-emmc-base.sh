@@ -176,18 +176,20 @@ chroot ${TARGET} /bin/bash -c "apt update"
 # （否则 systemd-resolved.service unit 不存在，enable 会失败；timesyncd 供 firstboot 的 set-ntp 使用）
 # systemd-sysv 提供 /sbin/init（-> /lib/systemd/systemd）。Debian 13 的 minbase
 # 不保证安装它，显式安装以免 eMMC rootfs 缺少 init 无法启动。
-chroot ${TARGET} /bin/bash -c "apt -y install sudo initramfs-tools openssh-server parted tzdata net-tools iputils-ping systemd-resolved systemd-timesyncd systemd-sysv"
-chroot ${TARGET} /bin/bash -c "apt -y install avahi-daemon avahi-utils udisks2"
+# 统一使用 --no-install-recommends：本机是精简 NAS 系统，Recommends 里的
+# xauth、libnss-mdns、udisks2-* 等插件用不到，装进来只占空间和内存。
+chroot ${TARGET} /bin/bash -c "apt -y --no-install-recommends install sudo initramfs-tools openssh-server parted tzdata net-tools iputils-ping systemd-resolved systemd-timesyncd systemd-sysv"
+chroot ${TARGET} /bin/bash -c "apt -y --no-install-recommends install avahi-daemon avahi-utils udisks2"
 # dialog / libterm-readline-perl-perl：提供 debconf 的 Dialog 和 Readline 前端。
 # 精简系统缺它们时，每次 apt 升级都会打印
 #   debconf: unable to initialize frontend: Dialog/Readline ...
 # 虽然不是错误，但容易被误认为失败。
-chroot ${TARGET} /bin/bash -c "apt -y install dialog libterm-readline-perl-perl"
+chroot ${TARGET} /bin/bash -c "apt -y --no-install-recommends install dialog libterm-readline-perl-perl"
 # zram：用压缩内存做 swap，避免 eMMC 承受 swap 的 4K 随机写。
 # 内核已开启 CONFIG_ZRAM/CONFIG_ZSMALLOC。
 # 注意：本项目内核只编了 lzo/lzo-rle 后端（CONFIG_ZRAM_BACKEND_FORCE_LZO=y），
 # 这里写 zstd 会让 zram-generator 在启动时报 "algorithm not recognised" 警告。
-chroot ${TARGET} /bin/bash -c "apt -y install systemd-zram-generator"
+chroot ${TARGET} /bin/bash -c "apt -y --no-install-recommends install systemd-zram-generator"
 cat > ${TARGET}/etc/systemd/zram-generator.conf <<'EOF'
 [zram0]
 zram-size = min(ram / 2, 1024)
@@ -198,12 +200,16 @@ cat > ${TARGET}/etc/sysctl.d/99-zram.conf <<'EOF'
 # zram 场景用高 swappiness，优先压缩内存而不是丢弃页缓存
 vm.swappiness = 100
 EOF
-# 限制持久化日志体积，减少 eMMC 写入
+# 日志只由 journald 负责（不再安装 rsyslog，避免重复写 /var/log/syslog）：
+# 预建 /var/log/journal 并显式 Storage=persistent，否则 journald 默认按 auto
+# 判断，没有该目录时只写内存，重启后历史日志全丢（journalctl -b -1 查不到上次启动）。
+mkdir -p ${TARGET}/var/log/journal
 cat > ${TARGET}/etc/systemd/journald.conf <<'EOF'
 [Journal]
+Storage=persistent
 SystemMaxUse=100M
+SystemMaxFileSize=10M
 EOF
-chroot ${TARGET} /bin/bash -c "apt -y install rsyslog"
 # fake-hwclock：关机时保存时间、开机时恢复。板子没有 RTC 电池，
 # 否则每次开机时间都回到 2013，NTP 同步前会出现
 #   mount: your fstab has been modified ...

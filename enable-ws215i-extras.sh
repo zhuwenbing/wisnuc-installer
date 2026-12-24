@@ -165,10 +165,24 @@ else
 	echo "  警告：未找到根分区 fstab 条目"
 fi
 
-echo "== 4/6 journald 限制 100M =="
-if ! grep -q '^SystemMaxUse=100M' /etc/systemd/journald.conf 2>/dev/null; then
-	cp -a /etc/systemd/journald.conf /etc/systemd/journald.conf.bak 2>/dev/null || true
-	printf '\nSystemMaxUse=100M\n' >> /etc/systemd/journald.conf
+echo "== 4/6 journald 持久化 + 体积上限 =="
+# 日志只由 journald 负责（rsyslog 已禁用）：
+# - Storage=persistent + /var/log/journal，否则重启后历史日志丢失；
+# - SystemMaxUse 限制总量，SystemMaxFileSize 限制单个归档文件，避免一次性大文件。
+J=/etc/systemd/journald.conf
+mkdir -p /var/log/journal 2>/dev/null || true
+j_changed=0
+for kv in 'Storage=persistent' 'SystemMaxUse=100M' 'SystemMaxFileSize=10M'; do
+	k=${kv%%=*}
+	if ! grep -q "^${k}=" "$J" 2>/dev/null; then
+		if [ "$j_changed" = 0 ]; then
+			cp -a "$J" "$J.bak" 2>/dev/null || true
+		fi
+		printf '%s\n' "$kv" >> "$J"
+		j_changed=1
+	fi
+done
+if [ "$j_changed" = 1 ]; then
 	systemctl restart systemd-journald 2>/dev/null || true
 	echo "  已设置"
 else
