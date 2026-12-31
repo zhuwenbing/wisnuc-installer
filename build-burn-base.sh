@@ -168,10 +168,11 @@ else
 fi
 
 cp -f ${TARGET}/initramfs-empty.gz ${TARGET}/boot/initrd.img-$KREL
-# u-boot 直接读 /boot/bzImage、/boot/ramdisk：用真实文件而不是符号链接，
-# 避免 2015 年的老 u-boot 在 ext4 上读 symlink 失败
-cp -f ${TARGET}/boot/vmlinuz-$KREL ${TARGET}/boot/bzImage
-cp -f ${TARGET}/boot/initrd.img-$KREL ${TARGET}/boot/ramdisk
+# u-boot 直接读 /boot/bzImage、/boot/ramdisk：保持软链形式，
+# 与内核包 /etc/kernel/postinst.d 钩子的做法一致（相对软链，只在 /boot 内指来指去）
+# 这样装好系统后 apt 升级内核时钩子只改指向即可，不会与真实文件副本脱节
+ln -sfn vmlinuz-$KREL ${TARGET}/boot/bzImage
+ln -sfn initrd.img-$KREL ${TARGET}/boot/ramdisk
 # 5.15 内核 USB/SCSI/SD/MMC/ext4 全内置，root 直接用设备路径；
 # 注意：没有 initramfs 时内核不认 root=UUID=，会一直停在
 #   Waiting for root device UUID=...

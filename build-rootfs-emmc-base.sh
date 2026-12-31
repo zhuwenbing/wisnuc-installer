@@ -250,10 +250,11 @@ echo coretemp >> ${TARGET}/etc/modules
 # 用最小的 busybox initramfs 覆盖 deb postinst 生成的大 initrd：
 # MMC/SATA/ext4 均编译进内核，这个 initrd 已在实机验证。
 cp -f ${TARGET}/initramfs-boot.gz ${TARGET}/boot/initrd.img-$KREL
-# u-boot 直接读 /boot/bzImage、/boot/ramdisk：用真实文件而不是符号链接，
-# 避免 2015 年的老 u-boot 在 ext4 上读 symlink 失败
-cp -f ${TARGET}/boot/vmlinuz-$KREL ${TARGET}/boot/bzImage
-cp -f ${TARGET}/boot/initrd.img-$KREL ${TARGET}/boot/ramdisk
+# u-boot 直接读 /boot/bzImage、/boot/ramdisk：保持软链形式，
+# 与内核包 /etc/kernel/postinst.d 钩子的做法一致（相对软链，只在 /boot 内指来指去）
+# 这样装好系统后 apt 升级内核时钩子只改指向即可，不会与真实文件副本脱节
+ln -sfn vmlinuz-$KREL ${TARGET}/boot/bzImage
+ln -sfn initrd.img-$KREL ${TARGET}/boot/ramdisk
 # rw pci=nocrs 必需；8250.nr_uarts=0 防止 8250 占用 0x3e8 与 PM51 vUART 冲突
 echo "console=tty0 console=ttyS0,115200 root=/dev/mmcblk0p1 rootwait rw pci=nocrs panic=10 8250.nr_uarts=0" > ${TARGET}/boot/cmdline
 echo "/dev/mmcblk0p1 / ext4 noatime,errors=remount-ro 0 1" > ${TARGET}/etc/fstab
